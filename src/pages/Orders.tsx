@@ -7,17 +7,17 @@ import {
   Card,
   CardContent,
   CardHeader,
-  CardTitle,
-  CardFooter,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Package, Calendar, DollarSign } from "lucide-react";
+import { Package, Calendar, DollarSign, User, Mail, Image } from "lucide-react";
 
 interface OrderItem {
   id: string;
   artwork_id: string;
+  artist_id: string;
+  buyer_id: string;
   total_price: number;
   quantity: number;
   status: string;
@@ -25,12 +25,11 @@ interface OrderItem {
   artworks: {
     title: string;
     image_url: string;
-    stock_quantity: number;
+    profiles: {
+      full_name: string;
+      email: string;
+    };
   };
-  profiles: {
-    full_name: string;
-  };
-  artist_id: string;
 }
 
 const Orders = () => {
@@ -38,33 +37,37 @@ const Orders = () => {
   const { toast } = useToast();
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [cancellingId, setCancellingId] = useState<string | null>(null);
 
   useEffect(() => {
     checkAuthAndFetchOrders();
   }, []);
 
   const checkAuthAndFetchOrders = async () => {
-    const { data: { session } } = await supabase.auth.getSession();
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
 
     if (!session) {
       navigate("/auth");
       return;
     }
 
+    // Fetch orders where logged-in user is the BUYER
     await fetchOrders(session.user.id);
   };
 
-  const fetchOrders = async (userId: string) => {
+  const fetchOrders = async (buyerId: string) => {
     try {
       setLoading(true);
+
+      // ✅ Fixed: join artist info through artworks → profiles
       const { data, error } = await supabase
         .from("orders")
-        .select(
-          `
+        .select(`
           id,
           artwork_id,
           artist_id,
+          buyer_id,
           total_price,
           quantity,
           status,
@@ -72,79 +75,28 @@ const Orders = () => {
           artworks (
             title,
             image_url,
-            stock_quantity
+            profiles (
+              full_name,
+              email
+            )
           )
-        `
-        )
-        .eq("buyer_id", userId)
+        `)
+        .eq("buyer_id", buyerId)
         .order("created_at", { ascending: false });
 
       if (error) throw error;
 
-      // Fetch artist names separately
-      const ordersWithArtists = await Promise.all(
-        (data || []).map(async (order) => {
-          const { data: profile } = await supabase
-            .from("profiles")
-            .select("full_name")
-            .eq("id", order.artist_id)
-            .single();
-
-          return {
-            ...order,
-            profiles: profile || { full_name: "Unknown Artist" },
-          };
-        })
-      );
-
-      setOrders(ordersWithArtists as any);
+      console.log("Fetched buyer orders:", data);
+      setOrders(data as any);
     } catch (error) {
-      console.error("Error fetching orders:", error);
+      console.error("Error fetching buyer orders:", error);
       toast({
         title: "Error",
-        description: "Failed to load your orders",
+        description: "Could not fetch your orders — please try again.",
         variant: "destructive",
       });
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleCancelOrder = async (order: OrderItem) => {
-    setCancellingId(order.id);
-    try {
-      // 1. Restore the stock quantity
-      const newStock = order.artworks.stock_quantity + order.quantity;
-      const { error: stockError } = await supabase
-        .from("artworks")
-        .update({ stock_quantity: newStock })
-        .eq("id", order.artwork_id);
-
-      if (stockError) throw stockError;
-
-      // 2. Update the order status to 'cancelled'
-      const { error: orderError } = await supabase
-        .from("orders")
-        .update({ status: "cancelled" })
-        .eq("id", order.id);
-
-      if (orderError) throw orderError;
-
-      // 3. Remove the order from the UI state
-      setOrders(orders.filter((o) => o.id !== order.id));
-
-      toast({
-        title: "Order Cancelled",
-        description: "Your order has been successfully cancelled.",
-      });
-    } catch (error) {
-      toast({
-        title: "Error",
-        description: "Failed to cancel order. Please try again.",
-        variant: "destructive",
-      });
-    } finally {
-      setCancellingId(null);
     }
   };
 
@@ -166,12 +118,12 @@ const Orders = () => {
       <Navbar />
 
       <main className="container py-8 px-4 animate-fade-in">
-        <div className="mb-8">
+        <div className="mb-8 text-center">
           <h1 className="text-4xl font-bold bg-clip-text text-transparent bg-[image:var(--gradient-artify)] mb-2">
             My Orders
           </h1>
           <p className="text-muted-foreground">
-            View your order history and track your purchases
+            View all artworks you have purchased
           </p>
         </div>
 
@@ -179,14 +131,12 @@ const Orders = () => {
           <div className="grid gap-6">
             {[1, 2, 3].map((i) => (
               <Card key={i} className="overflow-hidden">
-                <CardContent className="p-6">
-                  <div className="flex gap-4">
-                    <Skeleton className="h-24 w-24 rounded-lg" />
-                    <div className="flex-1 space-y-2">
-                      <Skeleton className="h-6 w-1/3" />
-                      <Skeleton className="h-4 w-1/2" />
-                      <Skeleton className="h-4 w-1/4" />
-                    </div>
+                <CardContent className="p-6 flex gap-4">
+                  <Skeleton className="h-24 w-24 rounded-lg" />
+                  <div className="flex-1 space-y-2">
+                    <Skeleton className="h-6 w-1/3" />
+                    <Skeleton className="h-4 w-1/2" />
+                    <Skeleton className="h-4 w-1/4" />
                   </div>
                 </CardContent>
               </Card>
@@ -195,17 +145,12 @@ const Orders = () => {
         ) : orders.length === 0 ? (
           <Card className="border-dashed">
             <CardContent className="flex flex-col items-center justify-center py-16">
-              <Package className="h-16 w-16 text-muted-foreground/50 mb-4" />
+              <Image className="h-16 w-16 text-muted-foreground/50 mb-4" />
               <h3 className="text-xl font-semibold mb-2">No orders yet</h3>
               <p className="text-muted-foreground text-center mb-6">
-                Start exploring and purchase your first artwork
+                You haven’t purchased any artworks yet
               </p>
-              <button
-                onClick={() => navigate("/")}
-                className="px-6 py-2 bg-[image:var(--gradient-primary)] text-primary-foreground rounded-lg hover:opacity-90 transition-all duration-300 shadow-[var(--shadow-card)]"
-              >
-                Browse Artworks
-              </button>
+              <Button onClick={() => navigate("/")}>Explore Artworks</Button>
             </CardContent>
           </Card>
         ) : (
@@ -231,23 +176,36 @@ const Orders = () => {
                     </Badge>
                   </div>
                 </CardHeader>
+
                 <CardContent className="p-6">
                   <div className="flex gap-6">
-                    <div className="relative group">
-                      <img
-                        src={order.artworks.image_url}
-                        alt={order.artworks.title}
-                        className="h-32 w-32 object-cover rounded-lg border border-border/50 group-hover:scale-105 transition-transform duration-300"
-                      />
-                    </div>
+                    <img
+                      src={order.artworks.image_url}
+                      alt={order.artworks.title}
+                      className="h-32 w-32 object-cover rounded-lg border border-border/50"
+                    />
 
                     <div className="flex-1">
                       <h3 className="text-xl font-semibold mb-2">
                         {order.artworks.title}
                       </h3>
-                      <p className="text-sm text-muted-foreground mb-3">
-                        Artist: {order.profiles?.full_name || "Unknown Artist"}
-                      </p>{/* <-- THIS WAS THE TYPO, changed </S> to </p> --> */}
+
+                      <div className="text-sm text-muted-foreground space-y-1 mb-3">
+                        <div className="flex items-center gap-2">
+                          <User className="h-4 w-4" />
+                          <span>
+                            <strong>Artist:</strong>{" "}
+                            {order.artworks.profiles?.full_name || "Unknown"}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Mail className="h-4 w-4" />
+                          <span>
+                            {order.artworks.profiles?.email || "No Email"}
+                          </span>
+                        </div>
+                      </div>
+
                       <div className="flex items-center gap-6 text-sm">
                         <div className="flex items-center gap-2">
                           <Package className="h-4 w-4 text-muted-foreground" />
@@ -263,20 +221,6 @@ const Orders = () => {
                     </div>
                   </div>
                 </CardContent>
-
-                {order.status === "pending" && (
-                  <CardFooter className="bg-muted/30 p-4 flex justify-end">
-                    <Button
-                      variant="destructive"
-                      onClick={() => handleCancelOrder(order)}
-                      disabled={cancellingId === order.id}
-                    >
-                      {cancellingId === order.id
-                        ? "Cancelling..."
-                        : "Cancel Order"}
-                    </Button>
-                  </CardFooter>
-                )}
               </Card>
             ))}
           </div>

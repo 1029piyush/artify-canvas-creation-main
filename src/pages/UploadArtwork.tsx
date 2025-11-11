@@ -21,7 +21,7 @@ const UploadArtwork = () => {
     description: "",
     price: "",
     stock_quantity: "1",
-    category: "Painting", // Default category
+    category: "Painting", // default
   });
 
   useEffect(() => {
@@ -37,7 +37,9 @@ const UploadArtwork = () => {
     setArtistId(session.user.id);
   };
 
-  const handleChange = (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
+  const handleChange = (
+    e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
+  ) => {
     const { name, value } = e.target;
     setFormState((prev) => ({ ...prev, [name]: value }));
   };
@@ -62,43 +64,42 @@ const UploadArtwork = () => {
     setLoading(true);
 
     try {
-      // 1. Upload the image file to Supabase Storage
+      // 1️⃣ Upload image to Supabase Storage
       const fileExt = file.name.split(".").pop();
       const filePath = `${artistId}/${Date.now()}.${fileExt}`;
-
-      // We are using the "artworks" bucket
       const { error: uploadError } = await supabase.storage
-        .from("artworks") 
+        .from("artworks")
         .upload(filePath, file);
 
       if (uploadError) throw uploadError;
 
-      // 2. Get the public URL of the uploaded image
+      // 2️⃣ Get public URL
       const { data: urlData } = supabase.storage
         .from("artworks")
         .getPublicUrl(filePath);
-      
+
       const imageUrl = urlData.publicUrl;
 
-      // 3. Insert the artwork details into the "artworks" table
+      // 3️⃣ Insert artwork record
       const { error: insertError } = await supabase.from("artworks").insert({
         artist_id: artistId,
-        title: formState.title,
-        description: formState.description,
+        title: formState.title.trim(),
+        description: formState.description.trim(),
         price: parseFloat(formState.price),
         stock_quantity: parseInt(formState.stock_quantity, 10),
         category: formState.category,
         image_url: imageUrl,
+        is_available: parseInt(formState.stock_quantity, 10) > 0, // 🔥 auto-set availability
       });
 
       if (insertError) throw insertError;
 
       toast({
         title: "Success!",
-        description: "Your artwork has been uploaded.",
+        description: "Your artwork has been uploaded successfully.",
       });
-      navigate("/artist-dashboard");
 
+      navigate("/artist-dashboard");
     } catch (error: any) {
       console.error("Upload error:", error);
       toast({
@@ -121,30 +122,70 @@ const UploadArtwork = () => {
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-4">
+              {/* Title */}
               <div className="space-y-2">
                 <Label htmlFor="title">Title</Label>
-                <Input id="title" name="title" value={formState.title} onChange={handleChange} required />
+                <Input
+                  id="title"
+                  name="title"
+                  value={formState.title}
+                  onChange={handleChange}
+                  required
+                />
               </div>
 
+              {/* Description */}
               <div className="space-y-2">
                 <Label htmlFor="description">Description</Label>
-                <Textarea id="description" name="description" value={formState.description} onChange={handleChange} required />
+                <Textarea
+                  id="description"
+                  name="description"
+                  value={formState.description}
+                  onChange={handleChange}
+                  required
+                />
               </div>
 
+              {/* Price & Quantity */}
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label htmlFor="price">Price (₹)</Label>
-                  <Input id="price" name="price" type="number" min="0" value={formState.price} onChange={handleChange} required />
+                  <Input
+                    id="price"
+                    name="price"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={formState.price}
+                    onChange={handleChange}
+                    required
+                  />
                 </div>
+
                 <div className="space-y-2">
                   <Label htmlFor="stock_quantity">Stock Quantity</Label>
-                  <Input id="stock_quantity" name="stock_quantity" type="number" min="0" value={formState.stock_quantity} onChange={handleChange} required />
+                  <Input
+                    id="stock_quantity"
+                    name="stock_quantity"
+                    type="number"
+                    min="1"
+                    value={formState.stock_quantity}
+                    onChange={handleChange}
+                    required
+                  />
                 </div>
               </div>
 
+              {/* Category */}
               <div className="space-y-2">
                 <Label htmlFor="category">Category</Label>
-                <select id="category" name="category" value={formState.category} onChange={handleChange} className="w-full p-2 border rounded-md">
+                <select
+                  id="category"
+                  name="category"
+                  value={formState.category}
+                  onChange={handleChange}
+                  className="w-full p-2 border rounded-md"
+                >
                   <option value="Painting">Painting</option>
                   <option value="Sculpture">Sculpture</option>
                   <option value="Photography">Photography</option>
@@ -153,11 +194,19 @@ const UploadArtwork = () => {
                 </select>
               </div>
 
+              {/* Image */}
               <div className="space-y-2">
                 <Label htmlFor="image">Artwork Image</Label>
-                <Input id="image" type="file" onChange={handleFileChange} accept="image/*" required />
+                <Input
+                  id="image"
+                  type="file"
+                  onChange={handleFileChange}
+                  accept="image/*"
+                  required
+                />
               </div>
 
+              {/* Submit */}
               <Button type="submit" className="w-full" disabled={loading}>
                 {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Upload Artwork
